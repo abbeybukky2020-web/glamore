@@ -351,12 +351,47 @@ All responses use `{ "success": boolean, "message"?: string, "data"?: …, "erro
 5. **Atlas**: allowlist your server's IP (or use VPC peering/private endpoint), enable backups and use a least-privilege database user.
 6. **Seed once** against the production database if desired (`npm run seed`), or only create the admin (`npm --prefix server run create-admin`) and add products from the admin studio. Set a strong `ADMIN_PASSWORD` in `server/.env` before creating the admin; to change it later, update `ADMIN_PASSWORD` and run `npm --prefix server run create-admin` again.
 
+### Deploying on Render (backend + frontend)
+
+This repository contains both apps; create **two Render services from the same GitHub repo**.
+
+**1. MongoDB Atlas — allow Render's IPs first** (otherwise the API crashes on boot with *"Could not connect to any servers in your MongoDB Atlas cluster"*):
+- Atlas → **Network Access** → **Add IP Address** → **Allow Access from Anywhere (`0.0.0.0/0`)**. Render's outbound IPs change between deploys/instances, so a single fixed IP is not reliable on Render's free/starter plans. Use a strong, unique database user password.
+
+**2. Backend — Web Service**
+| Setting | Value |
+|---|---|
+| Root Directory | `server` |
+| Runtime | Node |
+| Build Command | `npm install` |
+| Start Command | `npm start` |
+
+Environment variables:
+`NODE_ENV=production`, `MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (long random strings), `CLIENT_URL=https://<your-frontend>.onrender.com`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, plus optional SMTP vars. Render sets `PORT` automatically. Click **Manual Deploy → Deploy latest commit**, then verify `https://<your-backend>.onrender.com/api/health`.
+
+**3. Frontend — Static Site**
+| Setting | Value |
+|---|---|
+| Root Directory | `client` |
+| Build Command | `npm install && npm run build` |
+| Publish Directory | `dist` |
+
+Environment variables:
+`VITE_API_URL=https://<your-backend>.onrender.com/api`, `VITE_SOCKET_URL=https://<your-backend>.onrender.com`. `client/public/_redirects` is included so client-side routes (`/admin`, `/shop`, `/product/...`) load correctly on Render. Rebuild after changing these variables.
+
+**4. Finish**
+- Paystack Dashboard → Webhook URL: `https://<your-backend>.onrender.com/api/payments/webhook` (and set your frontend callback URL under Paystack settings).
+- Run `npm --prefix server run create-admin` locally against the production `MONGODB_URI` once to create/sync the admin account, then sign in at `https://<your-frontend>.onrender.com/admin`.
+- Render's free plan sleeps idle services; the first request after inactivity can take ~30–60 seconds to wake up.
+
 ---
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
+| `Could not connect to any servers in your MongoDB Atlas cluster` on Render | Render's outbound IP isn't whitelisted. In Atlas → **Network Access**, add `0.0.0.0/0` (Allow Access from Anywhere), confirm `MONGODB_URI` on Render, then **Manual Deploy → Deploy latest commit**. |
+| Admin login works locally but fails on the deployed frontend | `CLIENT_URL` on the backend must exactly match the frontend URL (e.g. `https://glamore.onrender.com`), and `VITE_API_URL` on the frontend must be `https://<backend>.onrender.com/api`. Redeploy after changing env vars. |
 | `Missing required environment variable: JWT_ACCESS_SECRET` | You are running with `NODE_ENV=production` without secrets. Add both JWT secrets to `server/.env`. |
 | `⚠ MONGODB_URI is not set` | Copy `server/.env.example` to `server/.env` and add your Atlas connection string. |
 | Atlas connection timeout (`Could not connect to any servers…`) | Add your current IP under Atlas **Network Access**; check the password is URL-encoded if it contains special characters. |
